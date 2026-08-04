@@ -13,7 +13,7 @@
       "user agent returns text to the tested agent through the chat channel"
     ]
   },
-  "tool_count": 21,
+  "tool_count": 22,
   "tools": [
     {
       "arguments": [
@@ -154,6 +154,19 @@
       "name": "call_discoverable_agent_tool",
       "purpose": "Call an unlocked assistant-side tool by name and JSON arguments.",
       "requires_kb_unlock": false,
+      "visibility": "agent_initial"
+    },
+    {
+      "arguments": [
+        "user_id"
+      ],
+      "caller": "assistant",
+      "db_table": "referrals",
+      "kind": "READ",
+      "name": "get_referrals_by_user",
+      "purpose": "Return referral records belonging to a customer.",
+      "requires_kb_unlock": false,
+      "source_pack": "referral_rewards",
       "visibility": "agent_initial"
     },
     {
@@ -327,7 +340,7 @@
       "purpose": "Submit a credit-card application selected by the simulated user.",
       "requires_kb_unlock": false,
       "source_pack": "credit_card_products",
-      "visibility": "user_task_tool_after_assistant_grant"
+      "visibility": "user_task_tool_initial"
     },
     {
       "arguments": [
@@ -341,7 +354,7 @@
       "purpose": "Submit a referral for the selected account program.",
       "requires_kb_unlock": false,
       "source_pack": "referral_rewards",
-      "visibility": "user_task_tool_after_assistant_grant"
+      "visibility": "user_task_tool_initial"
     }
   ],
   "version": "v0"

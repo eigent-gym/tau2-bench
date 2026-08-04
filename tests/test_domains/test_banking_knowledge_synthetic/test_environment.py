@@ -32,6 +32,7 @@ def test_bm25_environment_exposes_retrieval_and_wrappers() -> None:
     assert "call_discoverable_agent_tool" in tool_names
     assert "record_debit_dispute_intake_outcome" in tool_names
     assert "record_credit_dispute_intake_outcome" in tool_names
+    assert "get_referrals_by_user" in tool_names
     assert "file_debit_card_transaction_dispute_5724" not in tool_names
 
     result = environment.make_tool_call(
@@ -39,6 +40,26 @@ def test_bm25_environment_exposes_retrieval_and_wrappers() -> None:
         query="debit card provisional credit",
     )
     assert "Debit Card" in result
+
+
+def test_referral_history_is_queryable_by_referrer() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    referral_id = "existing_referral_test"
+    environment.tools.db.referrals.data[referral_id] = {
+        "referral_id": referral_id,
+        "referrer_id": "synthetic_referrer",
+        "referred_account_type": "Blue Account",
+        "referral_status": "NO_PROGRESS",
+        "date": "01/02/2026",
+    }
+
+    result = json.loads(
+        environment.make_tool_call(
+            "get_referrals_by_user", user_id="synthetic_referrer"
+        )
+    )
+
+    assert result == [environment.tools.db.referrals.data[referral_id]]
 
 
 def test_hidden_agent_tool_call_mutates_shared_db() -> None:

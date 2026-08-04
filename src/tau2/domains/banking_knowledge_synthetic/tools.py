@@ -191,6 +191,15 @@ class SyntheticBankingTools(ToolKitBase):
         """
         return _query(self.db, "credit_card_transaction_history", user_id=user_id)
 
+    @is_tool(ToolType.READ)
+    def get_referrals_by_user(self, user_id: str) -> str:
+        """Return referral records belonging to a customer.
+
+        Args:
+            user_id: Referring customer identifier.
+        """
+        return _query(self.db, "referrals", referrer_id=user_id)
+
     @is_tool(ToolType.WRITE)
     def log_verification(
         self,
