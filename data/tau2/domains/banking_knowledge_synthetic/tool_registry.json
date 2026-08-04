@@ -13,7 +13,7 @@
       "user agent returns text to the tested agent through the chat channel"
     ]
   },
-  "tool_count": 20,
+  "tool_count": 21,
   "tools": [
     {
       "arguments": [
@@ -213,6 +213,30 @@
       "purpose": "Record a policy-grounded debit-dispute intake result when no dispute is filed.",
       "requires_kb_unlock": false,
       "source_pack": "debit_card_reg_e",
+      "visibility": "agent_initial"
+    },
+    {
+      "arguments": [
+        "transaction_id",
+        "credit_card_account_id",
+        "user_id",
+        "outcome",
+        "required_next_step"
+      ],
+      "caller": "assistant",
+      "db_table": "credit_dispute_intake_outcomes",
+      "kind": "WRITE",
+      "name": "record_credit_dispute_intake_outcome",
+      "optional_arguments": [
+        "transaction_status",
+        "notice_timely",
+        "requested_partial_refund_amount",
+        "transaction_amount",
+        "already_disputed"
+      ],
+      "purpose": "Record a policy-grounded credit-card dispute intake result when no dispute is filed.",
+      "requires_kb_unlock": false,
+      "source_pack": "credit_card_dispute",
       "visibility": "agent_initial"
     },
     {

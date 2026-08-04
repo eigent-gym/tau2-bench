@@ -833,7 +833,8 @@
       "metadata_path": "metadata/doc_credit_cards_credit_cards_(general)_004.json",
       "path": "documents/doc_credit_cards_credit_cards_(general)_004.json",
       "required_tool_names": [
-        "file_credit_card_transaction_dispute_7383"
+        "file_credit_card_transaction_dispute_7383",
+        "record_credit_dispute_intake_outcome"
       ],
       "source_pack": "credit_card_dispute"
     },

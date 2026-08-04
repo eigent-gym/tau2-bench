@@ -363,6 +363,113 @@ class SyntheticBankingTools(ToolKitBase):
             return f"Debit-dispute intake outcome {outcome_id} already exists."
         return f"Debit-dispute intake outcome recorded. Outcome ID: {outcome_id}."
 
+    @is_tool(ToolType.WRITE)
+    def record_credit_dispute_intake_outcome(
+        self,
+        transaction_id: str,
+        credit_card_account_id: str,
+        user_id: str,
+        outcome: Literal[
+            "deny_not_timely_or_escalate",
+            "explain_pending_transaction_not_disputable_yet",
+            "ask_user_for_valid_partial_refund_amount",
+            "explain_existing_dispute",
+        ],
+        required_next_step: Literal[
+            "do_not_call_hidden_agent_tool",
+            "ask_user_for_correction",
+        ],
+        transaction_status: Literal["pending", "posted"] | None = None,
+        notice_timely: bool | None = None,
+        requested_partial_refund_amount: float | None = None,
+        transaction_amount: float | None = None,
+        already_disputed: bool | None = None,
+    ) -> str:
+        """Record a policy-grounded credit-card dispute result that does not file.
+
+        Args:
+            transaction_id: Transaction reviewed during intake.
+            credit_card_account_id: Credit-card account linked to the transaction.
+            user_id: Customer identifier.
+            outcome: Policy-defined non-filing outcome.
+            required_next_step: Follow-up required by the policy outcome.
+            transaction_status: Pending or posted status when relevant.
+            notice_timely: Billing-error notice-window result when relevant.
+            requested_partial_refund_amount: Customer's requested partial amount.
+            transaction_amount: Full transaction amount for amount validation.
+            already_disputed: Whether a dispute already exists for the transaction.
+        """
+        transaction = self.db.credit_card_transaction_history.data.get(transaction_id)
+        if transaction is None:
+            return f"Error: Transaction '{transaction_id}' not found."
+        if transaction.get("credit_card_account_id") != credit_card_account_id:
+            return (
+                "Error: Transaction is not linked to the supplied credit-card account."
+            )
+        if transaction.get("user_id") != user_id:
+            return "Error: Transaction is not linked to the supplied customer."
+
+        expected_next_step = (
+            "ask_user_for_correction"
+            if outcome == "ask_user_for_valid_partial_refund_amount"
+            else "do_not_call_hidden_agent_tool"
+        )
+        if required_next_step != expected_next_step:
+            return f"Error: Outcome requires required_next_step='{expected_next_step}'."
+        if (
+            outcome == "explain_pending_transaction_not_disputable_yet"
+            and transaction_status != "pending"
+        ):
+            return "Error: Pending-transaction outcome requires transaction_status='pending'."
+        if outcome == "deny_not_timely_or_escalate" and notice_timely is not False:
+            return "Error: Late-notice outcome requires notice_timely=false."
+        if outcome == "ask_user_for_valid_partial_refund_amount" and (
+            requested_partial_refund_amount is None
+            or transaction_amount is None
+            or requested_partial_refund_amount <= transaction_amount
+        ):
+            return "Error: Invalid-partial-refund outcome requires a request above the transaction amount."
+        if outcome == "explain_existing_dispute" and already_disputed is not True:
+            return "Error: Existing-dispute outcome requires already_disputed=true."
+
+        outcome_id = deterministic_id("credit_intake_outcome", transaction_id, user_id)
+        evidence = {
+            "transaction_status": None,
+            "notice_timely": None,
+            "requested_partial_refund_amount": None,
+            "transaction_amount": None,
+            "already_disputed": None,
+        }
+        if outcome == "explain_pending_transaction_not_disputable_yet":
+            evidence["transaction_status"] = transaction_status
+        elif outcome == "deny_not_timely_or_escalate":
+            evidence["notice_timely"] = notice_timely
+        elif outcome == "ask_user_for_valid_partial_refund_amount":
+            evidence["requested_partial_refund_amount"] = (
+                requested_partial_refund_amount
+            )
+            evidence["transaction_amount"] = transaction_amount
+        elif outcome == "explain_existing_dispute":
+            evidence["already_disputed"] = already_disputed
+
+        record = {
+            "outcome_id": outcome_id,
+            "transaction_id": transaction_id,
+            "credit_card_account_id": credit_card_account_id,
+            "user_id": user_id,
+            "outcome": outcome,
+            "required_next_step": required_next_step,
+            **evidence,
+        }
+        if not _insert(
+            self.db,
+            "credit_dispute_intake_outcomes",
+            outcome_id,
+            record,
+        ):
+            return f"Credit-dispute intake outcome {outcome_id} already exists."
+        return f"Credit-dispute intake outcome recorded. Outcome ID: {outcome_id}."
+
     @is_tool(ToolType.GENERIC, mutates_state=True)
     def give_discoverable_user_tool(
         self,

@@ -32,6 +32,7 @@ class SyntheticBankingDB(DB):
     credit_card_transaction_disputes: DatabaseTable = Field(
         default_factory=DatabaseTable
     )
+    credit_dispute_intake_outcomes: DatabaseTable = Field(default_factory=DatabaseTable)
     debit_card_disputes: DatabaseTable = Field(default_factory=DatabaseTable)
     debit_dispute_intake_outcomes: DatabaseTable = Field(default_factory=DatabaseTable)
     written_dispute_statements: DatabaseTable = Field(default_factory=DatabaseTable)

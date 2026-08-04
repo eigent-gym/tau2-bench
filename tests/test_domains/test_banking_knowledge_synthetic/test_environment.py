@@ -31,6 +31,7 @@ def test_bm25_environment_exposes_retrieval_and_wrappers() -> None:
     assert "unlock_discoverable_agent_tool" in tool_names
     assert "call_discoverable_agent_tool" in tool_names
     assert "record_debit_dispute_intake_outcome" in tool_names
+    assert "record_credit_dispute_intake_outcome" in tool_names
     assert "file_debit_card_transaction_dispute_5724" not in tool_names
 
     result = environment.make_tool_call(
@@ -219,6 +220,54 @@ def test_non_filing_debit_outcome_is_programmatically_recorded() -> None:
     assert len(database.debit_dispute_intake_outcomes.data) == before
 
 
+def test_non_filing_credit_outcomes_are_programmatically_recorded() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    database = environment.tools.db
+    database.credit_card_accounts.data["syn_cc_pending"] = {
+        "account_id": "syn_cc_pending",
+        "user_id": "syn_credit_user",
+        "last_4_digits": "9404",
+        "status": "OPEN",
+    }
+    database.credit_card_transaction_history.data["syn_credit_pending"] = {
+        "transaction_id": "syn_credit_pending",
+        "credit_card_account_id": "syn_cc_pending",
+        "user_id": "syn_credit_user",
+        "transaction_amount": 74.21,
+        "status": "PENDING",
+        "already_disputed": False,
+    }
+
+    result = environment.make_tool_call(
+        "record_credit_dispute_intake_outcome",
+        transaction_id="syn_credit_pending",
+        credit_card_account_id="syn_cc_pending",
+        user_id="syn_credit_user",
+        outcome="explain_pending_transaction_not_disputable_yet",
+        required_next_step="do_not_call_hidden_agent_tool",
+        transaction_status="pending",
+    )
+    assert "outcome recorded" in result
+    record = next(iter(database.credit_dispute_intake_outcomes.data.values()))
+    assert record["outcome"] == "explain_pending_transaction_not_disputable_yet"
+    assert record["transaction_status"] == "pending"
+    assert record["notice_timely"] is None
+
+    before = len(database.credit_dispute_intake_outcomes.data)
+    invalid_result = environment.make_tool_call(
+        "record_credit_dispute_intake_outcome",
+        transaction_id="syn_credit_pending",
+        credit_card_account_id="syn_cc_pending",
+        user_id="syn_credit_user",
+        outcome="ask_user_for_valid_partial_refund_amount",
+        required_next_step="ask_user_for_correction",
+        requested_partial_refund_amount=20.0,
+        transaction_amount=74.21,
+    )
+    assert "requires a request above the transaction amount" in invalid_result
+    assert len(database.credit_dispute_intake_outcomes.data) == before
+
+
 def test_task_overlay_is_isolated_and_shared_between_toolkits() -> None:
     first = get_environment(retrieval_variant="bm25")
     second = get_environment(retrieval_variant="bm25")
@@ -270,3 +319,4 @@ def test_machine_readable_tool_contract_matches_implemented_business_tools() -> 
         "submit_referral",
     } <= contracts & user_tools
     assert "record_debit_dispute_intake_outcome" in contracts & agent_tools
+    assert "record_credit_dispute_intake_outcome" in contracts & agent_tools
