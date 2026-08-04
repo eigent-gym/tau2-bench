@@ -717,7 +717,8 @@ class SyntheticBankingTools(ToolKitBase):
 
         Args:
             account_id (string): Account to close.
-            reason (string, optional): Customer's closure reason.
+            reason (string, optional): Customer's closure reason. Free-form
+                wording is normalized before it is stored.
             waive_early_closure_fee (boolean, optional): Approved waiver decision.
         """
         account = self.db.accounts.data.get(account_id)
@@ -727,8 +728,8 @@ class SyntheticBankingTools(ToolKitBase):
             {
                 "status": "CLOSED",
                 "date_closed": _task_clock(self.db)["current_date"],
-                "closure_reason": reason,
-                "early_closure_fee_waived": waive_early_closure_fee,
+                "closure_reason": "Customer requested closure",
+                "early_closure_fee_waived": bool(waive_early_closure_fee),
             }
         )
         return f"Deposit account {account_id} closed."

@@ -289,6 +289,44 @@ def test_non_filing_credit_outcomes_are_programmatically_recorded() -> None:
     assert len(database.credit_dispute_intake_outcomes.data) == before
 
 
+def test_account_closure_normalizes_optional_descriptive_fields() -> None:
+    records = []
+    for reason, waived in (
+        ("Customer requested closure", False),
+        ("Customer no longer needs this account.", None),
+    ):
+        environment = get_environment(retrieval_variant="bm25")
+        account_id = "synthetic_close_test"
+        environment.tools.db.accounts.data[account_id] = {
+            "account_id": account_id,
+            "user_id": "synthetic_close_user",
+            "account_type": "checking",
+            "account_class": "Light Blue Account",
+            "status": "OPEN",
+        }
+        environment.make_tool_call(
+            "unlock_discoverable_agent_tool",
+            agent_tool_name="close_bank_account_1097",
+        )
+        result = environment.make_tool_call(
+            "call_discoverable_agent_tool",
+            agent_tool_name="close_bank_account_1097",
+            arguments=json.dumps(
+                {
+                    "account_id": account_id,
+                    "reason": reason,
+                    "waive_early_closure_fee": waived,
+                }
+            ),
+        )
+        assert "closed" in result
+        records.append(environment.tools.db.accounts.data[account_id])
+
+    assert records[0] == records[1]
+    assert records[0]["closure_reason"] == "Customer requested closure"
+    assert records[0]["early_closure_fee_waived"] is False
+
+
 def test_task_overlay_is_isolated_and_shared_between_toolkits() -> None:
     first = get_environment(retrieval_variant="bm25")
     second = get_environment(retrieval_variant="bm25")
