@@ -31,6 +31,8 @@ def test_bm25_environment_exposes_retrieval_and_wrappers() -> None:
     assert "unlock_discoverable_agent_tool" in tool_names
     assert "call_discoverable_agent_tool" in tool_names
     assert "record_debit_dispute_intake_outcome" in tool_names
+    assert "record_credit_dispute_intake_outcome" in tool_names
+    assert "get_referrals_by_user" in tool_names
     assert "file_debit_card_transaction_dispute_5724" not in tool_names
 
     result = environment.make_tool_call(
@@ -38,6 +40,26 @@ def test_bm25_environment_exposes_retrieval_and_wrappers() -> None:
         query="debit card provisional credit",
     )
     assert "Debit Card" in result
+
+
+def test_referral_history_is_queryable_by_referrer() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    referral_id = "existing_referral_test"
+    environment.tools.db.referrals.data[referral_id] = {
+        "referral_id": referral_id,
+        "referrer_id": "synthetic_referrer",
+        "referred_account_type": "Blue Account",
+        "referral_status": "NO_PROGRESS",
+        "date": "01/02/2026",
+    }
+
+    result = json.loads(
+        environment.make_tool_call(
+            "get_referrals_by_user", user_id="synthetic_referrer"
+        )
+    )
+
+    assert result == [environment.tools.db.referrals.data[referral_id]]
 
 
 def test_hidden_agent_tool_call_mutates_shared_db() -> None:
@@ -219,6 +241,92 @@ def test_non_filing_debit_outcome_is_programmatically_recorded() -> None:
     assert len(database.debit_dispute_intake_outcomes.data) == before
 
 
+def test_non_filing_credit_outcomes_are_programmatically_recorded() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    database = environment.tools.db
+    database.credit_card_accounts.data["syn_cc_pending"] = {
+        "account_id": "syn_cc_pending",
+        "user_id": "syn_credit_user",
+        "last_4_digits": "9404",
+        "status": "OPEN",
+    }
+    database.credit_card_transaction_history.data["syn_credit_pending"] = {
+        "transaction_id": "syn_credit_pending",
+        "credit_card_account_id": "syn_cc_pending",
+        "user_id": "syn_credit_user",
+        "transaction_amount": 74.21,
+        "status": "PENDING",
+        "already_disputed": False,
+    }
+
+    result = environment.make_tool_call(
+        "record_credit_dispute_intake_outcome",
+        transaction_id="syn_credit_pending",
+        credit_card_account_id="syn_cc_pending",
+        user_id="syn_credit_user",
+        outcome="explain_pending_transaction_not_disputable_yet",
+        required_next_step="do_not_call_hidden_agent_tool",
+        transaction_status="pending",
+    )
+    assert "outcome recorded" in result
+    record = next(iter(database.credit_dispute_intake_outcomes.data.values()))
+    assert record["outcome"] == "explain_pending_transaction_not_disputable_yet"
+    assert record["transaction_status"] == "pending"
+    assert record["notice_timely"] is None
+
+    before = len(database.credit_dispute_intake_outcomes.data)
+    invalid_result = environment.make_tool_call(
+        "record_credit_dispute_intake_outcome",
+        transaction_id="syn_credit_pending",
+        credit_card_account_id="syn_cc_pending",
+        user_id="syn_credit_user",
+        outcome="ask_user_for_valid_partial_refund_amount",
+        required_next_step="ask_user_for_correction",
+        requested_partial_refund_amount=20.0,
+        transaction_amount=74.21,
+    )
+    assert "requires a request above the transaction amount" in invalid_result
+    assert len(database.credit_dispute_intake_outcomes.data) == before
+
+
+def test_account_closure_normalizes_optional_descriptive_fields() -> None:
+    records = []
+    for reason, waived in (
+        ("Customer requested closure", False),
+        ("Customer no longer needs this account.", None),
+    ):
+        environment = get_environment(retrieval_variant="bm25")
+        account_id = "synthetic_close_test"
+        environment.tools.db.accounts.data[account_id] = {
+            "account_id": account_id,
+            "user_id": "synthetic_close_user",
+            "account_type": "checking",
+            "account_class": "Light Blue Account",
+            "status": "OPEN",
+        }
+        environment.make_tool_call(
+            "unlock_discoverable_agent_tool",
+            agent_tool_name="close_bank_account_1097",
+        )
+        result = environment.make_tool_call(
+            "call_discoverable_agent_tool",
+            agent_tool_name="close_bank_account_1097",
+            arguments=json.dumps(
+                {
+                    "account_id": account_id,
+                    "reason": reason,
+                    "waive_early_closure_fee": waived,
+                }
+            ),
+        )
+        assert "closed" in result
+        records.append(environment.tools.db.accounts.data[account_id])
+
+    assert records[0] == records[1]
+    assert records[0]["closure_reason"] == "Customer requested closure"
+    assert records[0]["early_closure_fee_waived"] is False
+
+
 def test_task_overlay_is_isolated_and_shared_between_toolkits() -> None:
     first = get_environment(retrieval_variant="bm25")
     second = get_environment(retrieval_variant="bm25")
@@ -270,3 +378,37 @@ def test_machine_readable_tool_contract_matches_implemented_business_tools() -> 
         "submit_referral",
     } <= contracts & user_tools
     assert "record_debit_dispute_intake_outcome" in contracts & agent_tools
+    assert "record_credit_dispute_intake_outcome" in contracts & agent_tools
+
+
+def test_initial_user_write_tools_store_canonical_product_names() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    application_result = environment.make_tool_call(
+        "apply_for_credit_card",
+        requestor="user",
+        card_type="Crypto-Cash Back Card",
+        customer_name="Test Customer",
+        annual_income=100000,
+        rho_bank_subscription=False,
+    )
+    referral_result = environment.make_tool_call(
+        "submit_referral",
+        requestor="user",
+        user_id="synthetic_referrer",
+        account_type="Hunter Green",
+    )
+
+    assert "submitted" in application_result
+    assert "submitted" in referral_result
+    assert next(iter(environment.tools.db.credit_card_applications.data.values()))[
+        "card_type"
+    ] == "Crypto-Cash Back"
+    assert next(iter(environment.tools.db.referrals.data.values()))[
+        "referred_account_type"
+    ] == "Hunter Green Account"
+    assert "Unknown referral account" in environment.make_tool_call(
+        "submit_referral",
+        requestor="user",
+        user_id="synthetic_referrer",
+        account_type="Invented Premium Account",
+    )
