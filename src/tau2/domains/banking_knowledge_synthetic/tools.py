@@ -794,6 +794,50 @@ class SyntheticBankingTools(ToolKitBase):
             initial_deposit (number): Opening deposit.
             authorized_signer_name (string): Authorized signer.
         """
+        if user_id not in self.db.users.data:
+            return f"Error: Customer '{user_id}' not found."
+        business = self.db.businesses.data.get(business_id)
+        if business is None:
+            return f"Error: Business '{business_id}' not found."
+        if business.get("user_id") != user_id:
+            return "Error: Customer is not linked to the supplied business."
+        if not business.get("business_registered"):
+            return "Error: Business is not registered."
+        if not business.get("authorized_signer_has_authority"):
+            return "Error: Authorized signer does not have authority."
+        if business.get("authorized_signer_name") != authorized_signer_name:
+            return "Error: Authorized signer name does not match the business record."
+        if business.get("unresolved_negative_balance_flag"):
+            return "Error: Business has an unresolved negative-balance flag."
+
+        customer_accounts = [
+            account
+            for account in self.db.accounts.data.values()
+            if account.get("user_id") == user_id
+        ]
+        has_open_personal_checking = any(
+            account.get("account_type") == "checking"
+            and str(account.get("status", "")).upper() == "OPEN"
+            for account in customer_accounts
+        )
+        if not has_open_personal_checking:
+            return "Error: Customer must have an open personal checking account."
+        if any(
+            str(account.get("status", "")).upper() == "CLOSED"
+            for account in customer_accounts
+        ):
+            return "Error: Customer has a closed account."
+
+        product = self.db.business_deposit_product_catalog.data.get(account_class)
+        if product is None:
+            return f"Error: Business deposit product '{account_class}' not found."
+        minimum_deposit = float(product["minimum_opening_deposit"])
+        if initial_deposit < minimum_deposit:
+            return (
+                "Error: Initial deposit is below the product minimum of "
+                f"{minimum_deposit:g}."
+            )
+
         account_id = deterministic_id("business_account", business_id, account_class)
         record = {
             "account_id": account_id,
