@@ -59,6 +59,48 @@ def _task_clock(db: SyntheticBankingDB) -> dict[str, str]:
     )
 
 
+_CREDIT_CARD_PRODUCTS = (
+    "Bronze Rewards Card",
+    "Crypto-Cash Back",
+    "EcoCard",
+    "Gold Rewards Card",
+    "Platinum Rewards Card",
+    "Silver Rewards Card",
+    "Silver Zoom Card",
+)
+
+_REFERRAL_ACCOUNT_PRODUCTS = (
+    "Blue Account",
+    "Green Fee-Free Account",
+    "Light Green Account",
+    "Purple Account",
+    "Navy Blue Account",
+    "Cobalt Blue Account",
+    "Hunter Green Account",
+    "World Blue Account",
+    "Sky Blue Account",
+)
+
+
+def _canonical_product_name(
+    value: str,
+    products: tuple[str, ...],
+    *,
+    optional_suffix: str,
+) -> str | None:
+    normalized = " ".join(value.split()).casefold()
+    matches: list[str] = []
+    for product in products:
+        aliases = {product.casefold()}
+        if product.casefold().endswith(optional_suffix.casefold()):
+            aliases.add(product[: -len(optional_suffix)].strip().casefold())
+        else:
+            aliases.add(f"{product} {optional_suffix}".casefold())
+        if normalized in aliases:
+            matches.append(product)
+    return matches[0] if len(matches) == 1 else None
+
+
 def _validate_tool_arguments(
     method: Any,
     arguments: dict[str, Any],
@@ -935,16 +977,23 @@ class SyntheticBankingUserTools(ToolKitBase):
             annual_income: Applicant's annual income.
             rho_bank_subscription: Whether the applicant has the subscription.
         """
+        canonical_card_type = _canonical_product_name(
+            card_type,
+            _CREDIT_CARD_PRODUCTS,
+            optional_suffix="Card",
+        )
+        if canonical_card_type is None:
+            return f"Error: Unknown credit-card product '{card_type}'."
         application_id = deterministic_id(
             "application",
-            card_type,
+            canonical_card_type,
             customer_name,
             annual_income,
             rho_bank_subscription,
         )
         record = {
             "application_id": application_id,
-            "card_type": card_type,
+            "card_type": canonical_card_type,
             "customer_name": customer_name,
             "annual_income": annual_income,
             "rho_bank_subscription": rho_bank_subscription,
@@ -956,18 +1005,29 @@ class SyntheticBankingUserTools(ToolKitBase):
         return f"Credit-card application submitted. Application ID: {application_id}."
 
     @is_tool(ToolType.WRITE)
-    def submit_referral(self, user_id: str, account_type: str) -> str:
+    def submit_referral(
+        self,
+        user_id: str,
+        account_type: str,
+    ) -> str:
         """Submit a customer referral for a selected account program.
 
         Args:
             user_id: Referring customer's identifier.
             account_type: Selected referral account type.
         """
-        referral_id = deterministic_id("referral", user_id, account_type)
+        canonical_account_type = _canonical_product_name(
+            account_type,
+            _REFERRAL_ACCOUNT_PRODUCTS,
+            optional_suffix="Account",
+        )
+        if canonical_account_type is None:
+            return f"Error: Unknown referral account product '{account_type}'."
+        referral_id = deterministic_id("referral", user_id, canonical_account_type)
         record = {
             "referral_id": referral_id,
             "referrer_id": user_id,
-            "referred_account_type": account_type,
+            "referred_account_type": canonical_account_type,
             "referral_status": "NO_PROGRESS",
             "date": _task_clock(self.db)["current_date"],
         }

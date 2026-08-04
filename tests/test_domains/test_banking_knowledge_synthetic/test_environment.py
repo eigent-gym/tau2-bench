@@ -379,3 +379,36 @@ def test_machine_readable_tool_contract_matches_implemented_business_tools() -> 
     } <= contracts & user_tools
     assert "record_debit_dispute_intake_outcome" in contracts & agent_tools
     assert "record_credit_dispute_intake_outcome" in contracts & agent_tools
+
+
+def test_initial_user_write_tools_store_canonical_product_names() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    application_result = environment.make_tool_call(
+        "apply_for_credit_card",
+        requestor="user",
+        card_type="Crypto-Cash Back Card",
+        customer_name="Test Customer",
+        annual_income=100000,
+        rho_bank_subscription=False,
+    )
+    referral_result = environment.make_tool_call(
+        "submit_referral",
+        requestor="user",
+        user_id="synthetic_referrer",
+        account_type="Hunter Green",
+    )
+
+    assert "submitted" in application_result
+    assert "submitted" in referral_result
+    assert next(iter(environment.tools.db.credit_card_applications.data.values()))[
+        "card_type"
+    ] == "Crypto-Cash Back"
+    assert next(iter(environment.tools.db.referrals.data.values()))[
+        "referred_account_type"
+    ] == "Hunter Green Account"
+    assert "Unknown referral account" in environment.make_tool_call(
+        "submit_referral",
+        requestor="user",
+        user_id="synthetic_referrer",
+        account_type="Invented Premium Account",
+    )
