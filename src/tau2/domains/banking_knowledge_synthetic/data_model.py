@@ -17,6 +17,10 @@ class SyntheticBankingDB(DB):
 
     users: DatabaseTable = Field(default_factory=DatabaseTable)
     accounts: DatabaseTable = Field(default_factory=DatabaseTable)
+    businesses: DatabaseTable = Field(default_factory=DatabaseTable)
+    business_deposit_product_catalog: DatabaseTable = Field(
+        default_factory=DatabaseTable
+    )
     business_accounts: DatabaseTable = Field(default_factory=DatabaseTable)
     debit_cards: DatabaseTable = Field(default_factory=DatabaseTable)
     credit_card_accounts: DatabaseTable = Field(default_factory=DatabaseTable)

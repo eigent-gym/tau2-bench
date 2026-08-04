@@ -412,3 +412,59 @@ def test_initial_user_write_tools_store_canonical_product_names() -> None:
         user_id="synthetic_referrer",
         account_type="Invented Premium Account",
     )
+
+
+def test_business_account_tool_enforces_documented_opening_preconditions() -> None:
+    environment = get_environment(retrieval_variant="bm25")
+    database = environment.tools.db
+    user_id = "synthetic_business_customer"
+    business_id = "synthetic_business"
+    account_class = "Harbor Starter Business Checking"
+    database.users.data[user_id] = {"user_id": user_id, "name": "Avery Chen"}
+    database.businesses.data[business_id] = {
+        "business_id": business_id,
+        "user_id": user_id,
+        "business_registered": True,
+        "authorized_signer_has_authority": True,
+        "authorized_signer_name": "Avery Chen",
+        "unresolved_negative_balance_flag": False,
+    }
+    database.business_deposit_product_catalog.data[account_class] = {
+        "account_class": account_class,
+        "minimum_opening_deposit": 25,
+    }
+    environment.make_tool_call(
+        "unlock_discoverable_agent_tool",
+        agent_tool_name="open_business_deposit_account_8514",
+    )
+    arguments = {
+        "user_id": user_id,
+        "business_id": business_id,
+        "account_class": account_class,
+        "initial_deposit": 25,
+        "authorized_signer_name": "Avery Chen",
+    }
+
+    missing_relationship = environment.make_tool_call(
+        "call_discoverable_agent_tool",
+        agent_tool_name="open_business_deposit_account_8514",
+        arguments=json.dumps(arguments),
+    )
+    assert "open personal checking" in missing_relationship
+    assert not database.business_accounts.data
+
+    database.accounts.data["synthetic_personal_checking"] = {
+        "account_id": "synthetic_personal_checking",
+        "user_id": user_id,
+        "account_type": "checking",
+        "status": "OPEN",
+    }
+    opened = environment.make_tool_call(
+        "call_discoverable_agent_tool",
+        agent_tool_name="open_business_deposit_account_8514",
+        arguments=json.dumps(arguments),
+    )
+    assert "opened" in opened
+    assert next(iter(database.business_accounts.data.values()))[
+        "account_class"
+    ] == account_class
